@@ -6,4 +6,4 @@ export const mediaConstraints = {
     frameRate: { ideal: 24, max: 30 }
   }
 };
-export const displayConstraints = { video: true, audio: false };
+export const displayConstraints = { video: true, audio: true };

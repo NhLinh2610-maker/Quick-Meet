@@ -1,0 +1,23 @@
+{
+  "testedAtUTC": "2026-10-18T11:08:13.173Z",
+  "ok": true,
+  "provenance": "real-browser-synthetic-media-in-memory-signaling",
+  "browser": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) HeadlessChrome/155.0.0.0 Safari/537.36 Edg/155.0.0.0",
+  "checks": [
+    "2 clients: real RTCPeerConnection connected both ways",
+    "Camera and microphone classified separately",
+    "Simultaneous renegotiation resolves offer collision in real browser",
+    "Tab audio RTP bytes arrive while microphone is muted",
+    "Mic mute leaves tab audio enabled",
+    "Screen retains original camera sender",
+    "Receive-only late join receives camera and screen",
+    "Camera bitrate set on actual sender",
+    "Stop removes screen/tab audio and releases ownership, keeps camera",
+    "7 clients: 6 peer connections per client, 21 pairs",
+    "Real outbound stats yield measured bitrate",
+    "Leave stops local media and closes peers",
+    "Leave/rejoin restores all 6 peer connections",
+    "No core signaling/SDP/ICE errors"
+  ],
+  "outboundBitsPerSecond": 253521.20689536855
+}

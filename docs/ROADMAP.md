@@ -1,71 +1,29 @@
-# Lộ trình hoàn thiện
+# Lộ trình và trạng thái bàn giao thành viên 2
 
-## 1. Xác nhận và chạy media local
+Cập nhật 18/10/2026. Nhật ký chi tiết theo task ở [PROGRESS.md](PROGRESS.md).
 
-Chạy demo, cấp quyền, thử deny quyền, kiểm tra indicator camera/micro tắt
-sau khi giải phóng thiết bị. Đọc MediaManager và ScreenShareManager trước.
-Code capture đã có; không coi syntax check là kiểm chứng phần cứng.
+| Mốc | Phần core | Trạng thái |
+| --- | --- | --- |
+| T1 | Preview, toggle mic/camera, fallback nguồn khả dụng, cleanup capture chậm | Đã triển khai, test tự động |
+| T2 | PeerConnection SDP/ICE, perfect negotiation, bốn nguồn riêng | Đã triển khai, test tự động và Edge |
+| T3 | Adapter ACK và Mesh create/join/leave, membership, presence | Đã triển khai; backend thật chưa tích hợp |
+| T4 | Share token, audio tab, late join, rollback, browser stop | Đã triển khai; browser capture thật còn cần thử |
+| T5 | Bitrate theo nguồn, stats, demo tích hợp backend | Đã triển khai; cần đo chất lượng thiết bị/mạng thật |
+| T6 | Hợp đồng v0.4, kiểm thử và hướng dẫn bàn giao | Xem PROGRESS/TESTING và validation/browser-latest.json |
 
-## 2. Chốt protocol với thành viên 1
+## Thứ tự tích hợp tiếp theo của cả nhóm
 
-Gửi SIGNALING.md v0.3 cho thành viên 1 xác nhận, gồm presence/quyền share bổ sung từ UI;
-backend hiện chưa được triển khai. Chốt event/payload mới trước khi tích hợp.
-Cập nhật SocketIoSignaling cho create, join, leave ACK và chính sách timeout;
-tạo trang thử gọi 2 người sử dụng server đó. Chưa thêm chat/recording.
+1. Thành viên 1 đọc PROJECT + SIGNALING v0.4, xác nhận snapshot/presence/share token và ACK.
+   Cài backend thật, CORS và serveClient cho demo; không đưa media qua Socket.IO.
+2. Chạy npm run dev, mở /demo/room.html ở hai tab và kết nối server; xác nhận create/join/leave.
+   Sau đó thử hai thiết bị/tai nghe, đo audio/video hai chiều.
+3. Thành viên 3 ghép React + Vite theo UI-CONTRACT, phối hợp chuyển src/ sang src/core/ một lần.
+   Dùng snapshot/event core, phát mỗi nguồn audio một lần; chat là protocol riêng.
+4. Nhóm cấp STUN/TURN và triển khai bản thử HTTPS trên cloud có gói miễn phí;
+   kiểm tra thiết bị/mạng khác nhau, ép relay để xác nhận TURN.
+5. Đo lần lượt 2/5/7 người và các mức camera 800 kbps/1,5 Mbps, screen 1,5/2 Mbps.
+   Điền biên bản TESTING, không dùng kết quả media tổng hợp thay đo chất lượng thật.
 
-## 3. Hoàn thiện PeerConnection (P1, P2)
-
-- Tạo pc từ rtcConfiguration, addTrack cho audio/video.
-- Wire icecandidate, track, connectionstatechange và negotiationneeded.
-- Perfect negotiation: makingOffer, ignoreOffer, polite,
-  isSettingRemoteAnswerPending; serialize các xử lý signal cho mỗi peer.
-- Send localDescription, xử lý remote SDP, tạo Answer; đệm và flush ICE.
-- ontrack dùng event.streams[0] hoặc tự gom track khi streams rỗng.
-- Close giải phóng pc, listeners và hàng đợi.
-- Hỗ trợ nhận media khi không có local track; thêm nguồn sau join cần thương lượng phù hợp.
-
-Đạt khi 2 máy gọi được hai chiều, log không có lỗi ICE/SDP,
-và không duplicate video hay peer.
-
-## 4. Hoàn thiện MeshClient (M1)
-
-Map peerId → PeerConnection, join ACK, peers ban đầu, peer-joined,
-peer-left, xử lý signaling disconnect, gỡ listener khi leave.
-Giới hạn phòng do server enforce. Forward các event tới UI.
-
-Đạt khi tăng dần từ 3, 5 đến 7 người kết nối đủ; join/rời/đóng tab không còn peer rác;
-rời rồi join lại không sinh listeners trùng.
-
-## 5. Ghép chia sẻ màn hình (P3, M2)
-
-Thiết kế mới giữ camera và gửi screen video riêng, có audio tab cùng micro nếu hỗ trợ.
-Chốt ánh xạ stream/track, cách truyền/mix audio và quyền share duy nhất do server cấp.
-Điều phối capture từ click với quyền share bất đồng bộ, serialize start/stop,
-xử lý leave/hủy/lỗi trong khi hỏi quyền; giải phóng quyền server và nguồn đã capture.
-Người mới nhận camera, screen và snapshot trạng thái; stop share giữ camera/mic.
-Kiểm tra lỗi trên một peer và phục hồi/báo trạng thái nhất quán. Không thay camera bằng screen.
-
-## 6. Băng thông và stats (M3)
-
-Ghép setVideoBitrate, lưu trần cho peer mới và áp lại sau renegotiation.
-Phân biệt sender camera/screen; thử camera 800 kbps/1,5 Mbps, screen 1,5–2 Mbps
-ở phòng 2, 5 và 7 người. Tính tổng upload cả hai nguồn khi share; chưa thêm thanh bitrate UI.
-Đo getStats, tốc độ gửi = 8 × delta(bytesSent) / delta(thời gian giây).
-Kiểm tra trên mạng thật với bitrate thấp/cao; ghi bối cảnh và số peer.
-Không sửa SDP bằng cách nối chuỗi để đặt bitrate ở bản đầu.
-
-## 7. Tích hợp và bàn giao
-
-Ghép API với UI của thành viên 3. Cấu hình STUN/TURN và HTTPS cùng nhóm.
-Chuyển frontend sang React + Vite và cấu trúc mục tiêu trong UI-CONTRACT.md theo một lần phối hợp.
-Thêm bước chuẩn bị preview/bật tắt thiết bị, fallback chỉ nghe/xem, presence và chat văn bản.
-Recording để sau khi gọi/share/chat ổn định; chưa chốt phạm vi ghi.
-Chạy TESTING.md; điền kết quả thực tế. Bàn giao src/, hợp đồng API,
-protocol cuối cùng, hướng dẫn cấu hình và bằng chứng cuộc gọi đến 7 người.
-Ban đầu thử bằng localhost (frontend 5173, backend 3000); sau mốc gọi hai người local,
-triển khai bản thử HTTPS trên cloud miễn phí để kiểm tra khác thiết bị/mạng.
-Nhà cung cấp hosting và STUN/TURN còn cần chốt; địa chỉ signaling không cố định trong core.
-
-Fallback audio-only/camera-only/chỉ nghe xem thuộc bản đầu theo quyết định mới.
-Phần cần thống nhất thêm sau bản đầu: đổi thiết bị giữa cuộc gọi, ICE restart, tự động reconnect, xử lý capture
-bị thiết bị khác chiếm dụng, và chiến lược chất lượng khi nhiều peer.
+Core không phụ thuộc URL hosting. Socket, RTCConfiguration do frontend cung cấp.
+ICE restart/tự nối lại phiên, đổi thiết bị đang gọi, điều chỉnh chất lượng tự động và recording
+không thuộc mốc triển khai core này. Không tự triển khai backend/UI sản phẩm thay thành viên khác.

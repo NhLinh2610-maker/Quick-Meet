@@ -14,9 +14,9 @@ async function check(directory) {
     }
   }
 }
-for (const directory of ["src", "demo", "scripts"]) await check(join(root, directory));
+for (const directory of ["src", "demo", "scripts", "tests"]) await check(join(root, directory));
 const core = await import("../src/index.js");
-for (const name of ["MediaManager", "ScreenShareManager", "PeerConnection", "MeshClient", "SocketIoSignaling", "setVideoBitrate"]) {
+for (const name of ["MediaManager", "ScreenShareManager", "PeerConnection", "MeshClient", "SocketIoSignaling", "setVideoBitrate", "StatsSampler"]) {
   if (typeof core[name] !== "function") throw new Error("Thiếu export: " + name);
 }
 console.log("Đã kiểm tra cú pháp " + count + " file và các export. Chưa kiểm tra thiết bị/cuộc gọi.");

@@ -1,9 +1,44 @@
 # Checklist kiểm thử
 
-**Hiện trạng:** kiểm tra cú pháp/import và phục vụ HTTP có thể chạy trong môi trường
-tạo bộ khung. Người dùng đã xác nhận cấp quyền camera/micro được trên demo local
-sau khi sửa đường dẫn CSS/JS. Chưa có biên bản kiểm thử phần cứng đầy đủ,
-cuộc gọi, NAT hoặc TURN. Checklist dưới đây là kế hoạch; chưa được đánh dấu PASS toàn bộ.
+## Kết quả tự động ngày 18/10/2026
+
+- `npm test`: **49/49 đạt**, node:test kiểm thử capture hủy/trả muộn, fallback, SDP/ICE collision/queue,
+  create/join/leave/timeout, membership/rejoin, presence, share cạnh tranh/late join/rollback,
+  bitrate theo nguồn và stats counter reset.
+- `npm run check`: **30 file và export đạt**, cú pháp JS/MJS trong src/demo/scripts/tests.
+- `npm run test:browser`: Edge headless, RTCPeerConnection thật nhưng **media tổng hợp và signaling giả
+  trong bộ nhớ**. Hai người → người vào muộn receive-only → bảy client (6 pc/client, 21 cặp),
+  camera/screen/audio tab riêng, mute mic, bitrate sender, stop share, stats và leave/rejoin.
+  Bài thử thêm kiểm tra offer collision thực tế và nhận RTP tab audio khi mic đã mute.
+  Đã chạy lại sau sửa R1/R2: **14/14 đạt**, artifact testedAtUTC `2026-10-18T11:08:13.173Z`.
+  Bằng chứng có browser/provenance/checks: [browser-latest.json](validation/browser-latest.json).
+- Windows sandbox có thể ngăn Edge khởi chạy; browser runner cần quyền chạy tiến trình browser.
+  Node runner thường dùng một tiến trình để tránh lỗi spawn worker EPERM trong sandbox.
+
+Các kiểm thử trên không chứng nhận chất lượng 7 người thật, capture tab audio thật,
+backend Socket.IO thật, HTTPS khác thiết bị, NAT hoặc TURN. Người dùng trước đó đã xác nhận
+cấp quyền camera/micro trên demo; chưa có biên bản phần cứng đầy đủ sau thay đổi core này.
+
+## Hồi quy hai lỗi review R1/R2
+
+`tests/review-regression.test.js` chứa hai test khởi điểm từ REVIEW-FIX-REQUEST.md.
+Trước sửa: chạy riêng **0/2 đạt**, FAIL vì mic vẫn live sau stop và map mất peer mới
+khi tác vụ bitrate cũ reject. Sau sửa: **2/2 đạt**, giữ nguyên assertion cốt lõi,
+thêm kiểm tra membership/notification và peer mới được đóng khi rời phiên mới.
+
+`tests/review-media.test.js` bổ sung 6 trường hợp camera trả muộn/báo lỗi sau hủy,
+capture cũ không ảnh hưởng capture mới đã xong/đang pending, và hủy chuẩn bị qua MeshClient.leave.
+`tests/review-peer.test.js` bổ sung 5 trường hợp: completion initialize/bitrate cũ không tiếp tục
+cấu hình hoặc phát notification, và lỗi initialize/camera/screen hiện tại vẫn cleanup/báo lỗi.
+Trước sửa peer, hai test completion cũ FAIL; sau sửa cả 5 PASS.
+
+Tổng cộng **13 test review mới** dùng track/peer/signaling giả để điều khiển thứ tự tác vụ.
+Chúng chứng minh logic vòng đời; browser harness hiện tại không cố tình tái tạo hai race này.
+Chưa thử trực tiếp mic vật lý còn sáng khi camera prompt đang chờ hoặc sự cố bitrate trên mạng thật.
+
+## Checklist tích hợp và thiết bị thật
+
+Các dòng dưới là kế hoạch nghiệm thu; không được tự xem là PASS từ unit test hoặc browser tổng hợp.
 
 | Bước | Thao tác | Kết quả mong đợi |
 | --- | --- | --- |
@@ -16,6 +51,7 @@ cuộc gọi, NAT hoặc TURN. Checklist dưới đây là kế hoạch; chưa �
 | Screen local | Chọn màn hình rồi Stop sharing của browser | Preview dừng, track screen được stop |
 | Cancel share | Hủy hộp chọn màn hình | Không thay camera, có phản hồi |
 | Cleanup | Giải phóng/rời | Track ended, camera indicator tắt, peers đóng |
+| Hủy chuẩn bị khi camera pending | Mic đã được cấp, để camera prompt chờ rồi hủy | Track mic dừng ngay; camera trả muộn bị stop; không công bố stream cũ |
 | 2 người | Join cùng phòng | Mỗi bên có 1 pc và audio/video hai chiều |
 | Offer collision | Join gần đồng thời | Perfect negotiation giải quyết, không kẹt signaling |
 | ICE race | Cố tình xử lý candidate trước SDP trong harness | Đệm ICE, flush đúng, không InvalidStateError |
@@ -44,6 +80,7 @@ cuộc gọi, NAT hoặc TURN. Checklist dưới đây là kế hoạch; chưa �
 | Presence | Tắt mic/camera ở A | Máy khác hiện avatar/mic chéo đỏ đúng, không suy từ remote track.enabled |
 | Chat | Gửi văn bản rồi D join | Tên/thời gian đúng, chỉ cùng phòng nhận, D không nhận lịch sử trước join |
 | Leave/rejoin | Rời rồi vào lại nhiều lần | Không tăng listener/peer rác |
+| Tác vụ peer cũ | Cấu hình peer cũ hoàn tất/thất bại sau leave/rejoin | Peer/membership mới còn nguyên, không cấu hình/notification cũ, leave mới đóng đúng peer |
 | Đóng tab | Một người đóng tab | Server báo peer:left, người còn lại cleanup |
 | Signaling loss | Ngắt kết nối server | UI báo mất kết nối, yêu cầu join lại |
 | NAT | Hai máy ở hai mạng khác nhau | ICE chọn được candidate pair hoặc báo failed |

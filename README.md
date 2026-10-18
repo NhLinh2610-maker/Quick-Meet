@@ -1,71 +1,88 @@
-# WebRTC Core & Media - Thành viên 2
+# WebRTC Core & Media — Thành viên 2
 
-Bộ khung cho đồ án WebRTC Video Conference & Collaboration, nhóm 3.
-Đây là bước tạo cấu trúc ban đầu, chưa phải ứng dụng họp hoàn chỉnh.
+Core JavaScript ES Modules của Quick Meet: chuẩn bị thiết bị, gọi Full-Mesh tới mục tiêu
+7 người, share camera/màn hình riêng và âm thanh tab, bitrate và stats.
+Backend Socket.IO, UI React sản phẩm, chat và recording thuộc thành viên 1/3.
 
-## Chạy ngay trong VS Code
+## Chạy
 
-1. Giải nén, mở thư mục `webrtc-member2` bằng VS Code.
-2. Cài Node.js phiên bản đáp ứng `package.json` (>=20).
-3. Mở Terminal tại thư mục chứa `package.json`.
-4. Chạy `npm run check`, sau đó `npm run dev`.
-5. Mở `http://localhost:5173`, bấm **Mở camera & micro** và cấp quyền.
-6. Kiểm tra bật/tắt mic, camera, chia sẻ màn hình và giải phóng thiết bị.
+Node >=20; không có npm dependency. Browser runner tùy chọn cần Node >=22 và Edge/Chromium.
 
-Không cần `npm install` cho bản này: chưa có dependency bên ngoài.
-Không mở HTML bằng `file://`. Server demo chỉ lắng nghe loopback và không phải signaling server.
-Demo tắt âm thanh preview để tránh vọng; cần cuộc gọi thật để xác nhận tiếng micro.
+```powershell
+npm run check
+npm test
+npm run dev
+```
 
-## Bản này có gì?
+- http://localhost:5173 — thử capture local, không kết nối phòng.
+- http://localhost:5173/demo/room.html — thử tích hợp với backend Socket.IO của nhóm.
+  Backend phải hỗ trợ hợp đồng v0.4 và phục vụ /socket.io/socket.io.js.
+  Trang này không dựng server thay thành viên 1.
+- `npm run test:browser` — WebRTC thật trong Edge headless với media tổng hợp,
+  signaling giả trong bộ nhớ; không xin camera/micro. Có thể đặt WEBRTC_BROWSER
+  thành đường dẫn Chromium khác. Kết quả lưu docs/validation/browser-latest.json.
 
-| Thành phần | Trạng thái |
+Server demo chỉ nghe loopback. Thử từ thiết bị khác cần frontend HTTPS và cấu hình
+signaling/STUN/TURN của nhóm. Không mở trang bằng file://.
+
+## Đã triển khai và giới hạn bằng chứng
+
+| Thành phần | Hiện trạng |
 | --- | --- |
-| Thu camera/micro, bật/tắt track, stop thiết bị | Có code, cần kiểm tra thiết bị trên máy bạn |
-| Thu màn hình local, xử lý nút Stop sharing | Có code, chưa truyền tới người khác |
-| Hàm giới hạn bitrate một video sender | Có code, chưa tích hợp cuộc gọi |
-| Socket.IO adapter | Có code theo protocol đề xuất, chưa có server để tích hợp |
-| SDP/ICE, perfect negotiation, peer lifecycle | Bộ khung TODO, gọi phương thức chưa làm sẽ báo lỗi |
-| Mesh nhiều người, gửi camera/screen riêng và audio tab | Bộ khung TODO; thiết kế mới ở UI-CONTRACT |
-| Chat, recording, giao diện phòng hoàn chỉnh | Thuộc thành viên 3 |
-| Server phòng họp, relay signaling, heartbeat | Thuộc thành viên 1 |
+| MediaManager | Chuẩn bị riêng từng thiết bị, giữ lựa chọn mute, fallback chỉ nghe/xem, hủy capture chậm |
+| ScreenShareManager | Capture từ click, yêu cầu audio tab, xử lý hủy/Stop sharing và kết quả trả muộn |
+| PeerConnection | SDP/ICE tuần tự, perfect negotiation, bốn nguồn riêng, ICE queue, metadata nguồn |
+| MeshClient | Create/join/leave, buffer sự kiện trước ACK, membership/presence, manual rejoin, cleanup |
+| Share | Token từ server, capture trước xin quyền, camera/micro giữ riêng, late join, rollback khi lỗi |
+| Bitrate/stats | Trần riêng camera/screen, áp sau negotiation, lưu cho peer mới, tính bitrate từ stats |
+| Adapter | Socket.IO ACK, chờ connect, timeout/hủy/disconnect |
+| Kiểm thử | Unit/integration giả và Edge với WebRTC thật, media tổng hợp; xem PROGRESS/TESTING |
+| Backend/UI thật, thiết bị/NAT/TURN | Còn cần nhóm tích hợp và đo thực tế |
 
-## Cấu trúc và nơi bạn viết code
+Các event/payload mới của v0.4 là hợp đồng ứng viên được triển khai phía core;
+chưa có xác nhận từ hai thành viên thật hoặc backend sản phẩm trong repo này.
+Chưa chứng nhận chất lượng cuộc gọi 7 thiết bị thật. Chat/recording không thuộc core này.
 
-| Đường dẫn | Vai trò |
-| --- | --- |
-| `src/index.js` | Điểm export module để UI/React sử dụng |
-| `src/config/media.config.js` | Độ phân giải, FPS, audio constraints |
-| `src/config/rtc.config.js` | ICE servers, transport policy, bitrate mặc định |
-| `src/media/MediaManager.js` | Camera/micro, trạng thái track, giải phóng thiết bị |
-| `src/media/ScreenShareManager.js` | Capture màn hình và sự kiện kết thúc |
-| `src/webrtc/PeerConnection.js` | Một kết nối tới một peer; SDP, ICE, replaceTrack |
-| `src/webrtc/MeshClient.js` | Map peer, vòng đời phòng, API cho UI |
-| `src/webrtc/bandwidth.js` | setParameters cho video sender |
-| `src/signaling/SocketIoSignaling.js` | Tách chi tiết Socket.IO khỏi logic WebRTC |
-| `src/utils/Emitter.js` | Phát sự kiện nội bộ tới UI |
-| `demo/` | Trang kiểm tra media local, không phải UI sản phẩm |
-| `scripts/` | Server static và kiểm tra cú pháp/import |
-| `docs/PROJECT.md` | Phạm vi đồ án và cơ sở kỹ thuật |
-| `docs/SIGNALING.md` | Protocol đề xuất cần chốt với thành viên 1 |
-| `docs/UI-CONTRACT.md` | API/sự kiện dự kiến bàn giao thành viên 3 |
-| `docs/ROADMAP.md` | Thứ tự hoàn thiện và tiêu chí bàn giao |
-| `docs/TESTING.md` | Checklist kiểm thử thực tế |
+## API nhanh
 
-## Đọc và làm theo thứ tự
+```js
+import {
+  MediaManager, ScreenShareManager, SocketIoSignaling, MeshClient
+} from "./src/index.js";
 
-Đọc PROJECT → SIGNALING → UI-CONTRACT → ROADMAP → TESTING.
-Sau demo media local, triển khai `PeerConnection` cho 2 người trước,
-rồi `MeshClient` tăng dần 3, 5 đến mục tiêu 7 người; cuối cùng ghép screen sharing và bitrate.
+// io do frontend cung cấp từ socket.io-client của nhóm.
+const socket = io(SIGNALING_URL, { autoConnect: false, reconnection: false });
+const client = new MeshClient({
+  signaling: new SocketIoSignaling(socket),
+  media: new MediaManager(),
+  screen: new ScreenShareManager(),
+  rtcConfiguration: { iceServers: YOUR_ICE_SERVERS }
+});
+client.on("remote-stream", ({ peerId, source, stream }) => {
+  // source: camera / microphone / screen / tabAudio.
+  // Mỗi nguồn có stream riêng (hoặc null khi dừng). Chỉ phát audio một lần.
+  renderRemote(peerId, source, stream);
+});
+client.on("error", ({ code, message }) => showError(code, message));
+await client.prepareMedia();                    // sau thao tác của người dùng
+client.setMicEnabled(false);                    // giữ lựa chọn khi join
+await client.join({ roomId: "ABCDEF", displayName: "Ngô Nhật Linh" });
+// Hoặc: await client.create({ displayName: "Ngô Nhật Linh" });
+shareButton.onclick = () => client.startScreenShare().catch(showError);
+await client.setVideoBitrate(1500000, { source: "camera" });
+await client.leave();                           // đóng local ngay; Promise chờ ACK
+// Khi hủy hẳn instance: client.dispose();
+```
 
-Người dùng đã thống nhất đề xuất signaling v0.3 trong `docs/SIGNALING.md`:
-tạo/join riêng, tối đa 7 người/phòng, mỗi tab một phòng và tham gia lại thủ công khi mất kết nối.
-Phát triển bằng localhost trước, sau mốc gọi hai người triển khai bản thử HTTPS trên cloud miễn phí.
-Backend chưa được triển khai; cần thành viên 1 thật xác nhận hợp đồng trước khi tích hợp.
-Hợp đồng UI v0.3 chọn React + Vite, bước chuẩn bị thiết bị và fallback chỉ nghe/xem,
-camera/screen riêng, audio tab và một người share/phòng. Xem `docs/UI-CONTRACT.md`.
-Cấu trúc src/core/ và các API/event bổ sung là mục tiêu; source hiện tại chưa triển khai chúng.
+React giữ instance trong useRef, subscribe/unsubscribe trong useEffect;
+không tự capture khi mount và không dispose chỉ vì render lại.
+Giữ src/ hiện tại để nhóm phối hợp chuyển sang src/core/ một lần khi ghép React + Vite.
 
-Chưa có repository, server, hay protocol hiện tại của nhóm trong tài liệu đính kèm.
-Tên file, class và event ở đây là thiết kế đề xuất, không phải quy ước đã được nhóm duyệt.
-Nếu nhóm dùng React, đặt `src/` này vào một thư mục core của frontend và giữ UI ở ngoài.
-Không tạo thêm server thật trong phần của bạn nếu thành viên 1 đã phụ trách.
+## Tài liệu bàn giao
+
+- [PROJECT](docs/PROJECT.md): phạm vi, phân công và kiến trúc.
+- [SIGNALING](docs/SIGNALING.md): hợp đồng server v0.4, cần thành viên 1 xác nhận.
+- [UI-CONTRACT](docs/UI-CONTRACT.md): API/event, cần thành viên 3 xác nhận.
+- [ROADMAP](docs/ROADMAP.md): mốc hoàn thành và việc còn cần nhóm.
+- [TESTING](docs/TESTING.md): bằng chứng tự động và checklist thử thật.
+- [PROGRESS](docs/PROGRESS.md): ghi chú theo từng task.

@@ -6,9 +6,9 @@ const buttons = Object.fromEntries(ids.map(id => [id, document.getElementById(id
 const status = document.getElementById("status");
 let busy = false;
 function refresh() {
-  buttons.start.disabled = busy || Boolean(media.stream);
-  for (const id of ["mic", "camera", "leave"]) buttons[id].disabled = busy || !media.stream;
-  buttons.share.disabled = busy || !media.stream || Boolean(screen.stream);
+  buttons.start.disabled = busy || media.prepared;
+  for (const id of ["mic", "camera", "leave"]) buttons[id].disabled = busy || !media.prepared;
+  buttons.share.disabled = busy || !media.prepared || Boolean(screen.stream);
   buttons.stopShare.disabled = busy || !screen.stream;
   buttons.mic.textContent = media.micEnabled ? "Tắt micro" : "Bật micro";
   buttons.camera.textContent = media.cameraEnabled ? "Tắt camera" : "Bật camera";
@@ -30,7 +30,13 @@ screen.on("screen-stream", stream => {
   if (!stream) status.textContent = "Đã dừng chia sẻ màn hình.";
   refresh();
 });
-action("start", () => media.start());
+action("start", async () => {
+  await media.start();
+  const state = media.getState();
+  if (!state.availability.microphone || !state.availability.camera) {
+    throw new Error("Đã chuẩn bị với thiết bị khả dụng: " + JSON.stringify(state.availability) + ". Có thể giải phóng để thử lại.");
+  }
+});
 action("mic", () => media.setMicEnabled(!media.micEnabled));
 action("camera", () => media.setCameraEnabled(!media.cameraEnabled));
 action("share", () => screen.start());

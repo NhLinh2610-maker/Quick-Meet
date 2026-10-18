@@ -20,24 +20,36 @@ kết thúc ở bảng phân công và không chứa bộ câu hỏi đó.
 
 Phạm vi gốc trong tài liệu là 3-5 người; người dùng chọn mục tiêu tối đa 7 người/phòng.
 Với 7 người mỗi máy có 6 kết nối, toàn phòng có 21 cặp; cần kiểm thử tải thực tế.
-Đã thống nhất đề xuất signaling v0.3: tạo/join riêng, mã 6 ký tự, tên được trùng,
+Đã thống nhất thiết kế signaling: tạo/join riêng, mã 6 ký tự, tên được trùng,
 quyền ngang nhau, mỗi tab một phòng, phòng trống bị xóa và tham gia lại thủ công khi mất kết nối.
 Phát triển bằng localhost, sau mốc gọi hai người triển khai bản thử HTTPS trên cloud miễn phí.
-Chi tiết ở SIGNALING.md; đây là thiết kế đã thống nhất với người dùng,
-còn cần thành viên 1 thật xác nhận, chưa có backend để tích hợp.
+Chi tiết triển khai core ở SIGNALING.md v0.4 ứng viên; cần thành viên 1 thật xác nhận,
+chưa có backend sản phẩm trong repo này để tích hợp.
 UI dùng React + Vite, cấu trúc mục tiêu src/core/, components/, pages/, hooks/.
 Có bước preview/chỉnh mic/camera trước tham gia trực tiếp, cho phép thiếu thiết bị hoặc chỉ nghe/xem.
 Mỗi phòng một người share do server quản lý; gửi camera và screen riêng, có tiếng tab cùng micro
 nếu capture hỗ trợ. Chat văn bản không lịch sử server; recording làm sau khi gọi/share/chat ổn định.
-Chi tiết ở UI-CONTRACT.md; cần thành viên 3 thật xác nhận, chưa triển khai UI mới.
+Chi tiết ở UI-CONTRACT.md v0.4 ứng viên; API core đã triển khai, cần thành viên 3 thật xác nhận,
+chưa triển khai UI React sản phẩm. Có trang demo thử wiring core với backend bên ngoài.
+
+## Trạng thái triển khai core — 18/10/2026
+
+Đã triển khai MediaManager/ScreenShareManager, PeerConnection, MeshClient, Socket.IO adapter,
+bitrate và stats. Bốn transceiver cho microphone, camera, screen, tabAudio; audio truyền riêng,
+screen không thay track camera. Metadata theo mid và revision đi cùng signaling.
+Impolite tạo offer đầu; polite sử dụng slot từ offer; vẫn có perfect negotiation và ICE queue.
+Share capture ngay từ click, sau khi chọn nguồn mới xin token server để không giữ quyền khi picker mở.
+Chi tiết API/protocol ở SIGNALING/UI-CONTRACT; nhật ký task ở PROGRESS.
+Đã có kiểm thử fake và Edge headless với WebRTC thật/media tổng hợp/signaling trong bộ nhớ,
+gồm kết nối 7 client và late join. Đây không phải kiểm chứng 7 thiết bị/mạng thật hoặc backend Socket.IO thật.
 
 ## Những quyết định còn cần chốt
 
-- Thành viên 1/3 xác nhận hợp đồng v0.3, chốt event/payload presence, share và chat.
-- Timeout ACK leave và phản hồi signaling lỗi.
+- Thành viên 1/3 xác nhận hợp đồng v0.4 ứng viên, nhất là presence, share token và metadata.
+- Backend xác nhận ACK leave 5s/idempotency; phản hồi signaling lỗi và protocol chat còn mở.
 - Nhà cung cấp hosting miễn phí và cách đóng gói frontend/backend.
 - STUN/TURN triển khai ở đâu và ai quản trị Coturn.
-- Ánh xạ camera/screen/audio tab, truyền hoặc mix audio và điều phối quyền share/capture.
+- Core chọn nguồn/transceiver riêng và truyền audio riêng; nhóm cần xác nhận triển khai tương thích.
 - Recording ghi local hay toàn bộ cuộc họp: thành viên 3 cần xác định.
 
 Bộ khung chọn JS ES Modules để dễ ghép; protocol trong SIGNALING là đề xuất.

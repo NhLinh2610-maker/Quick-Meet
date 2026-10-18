@@ -1,12 +1,14 @@
 {
   "name": "webrtc-member2",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "private": true,
   "type": "module",
-  "description": "Bộ khung WebRTC Core & Media dành cho thành viên 2",
+  "description": "WebRTC Core & Media dành cho thành viên 2: Mesh, screen/tab audio, bitrate và stats",
   "scripts": {
     "dev": "node scripts/serve.mjs",
-    "check": "node scripts/check.mjs"
+    "check": "node scripts/check.mjs",
+    "test": "node scripts/test.mjs",
+    "test:browser": "node scripts/browser-test.mjs"
   },
   "engines": { "node": ">=20" }
 }

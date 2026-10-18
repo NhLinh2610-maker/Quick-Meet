@@ -1,0 +1,18 @@
+<!doctype html>
+<html lang="vi"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Thử tích hợp WebRTC Core</title><link rel="stylesheet" href="/demo/style.css"></head>
+<body><main><p class="eyebrow">THÀNH VIÊN 2 / INTEGRATION LAB</p><h1>Thử core với backend của nhóm</h1>
+<p>Backend cần hỗ trợ <a href="/docs/SIGNALING.md">hợp đồng v0.4</a>. Trang này là công cụ thử tích hợp, chưa phải UI React sản phẩm.</p>
+<label>Signaling URL <input id="server" value="http://localhost:3000" type="url"></label>
+<label>Tên <input id="name" maxlength="50" autocomplete="name"></label>
+<label>Mã phòng <input id="room" maxlength="6"></label>
+<div class="controls"><button id="prepare">Chuẩn bị thiết bị</button><button id="create" disabled>Tạo phòng</button><button id="join" disabled>Tham gia</button>
+<button id="mic" disabled>Đổi trạng thái mic</button><button id="camera" disabled>Đổi trạng thái camera</button>
+<button id="share" disabled>Chia sẻ</button><button id="stopShare" disabled>Dừng chia sẻ</button>
+<button id="stats" disabled>Lấy stats</button><button id="leave" disabled>Rời / hủy chuẩn bị</button></div>
+<p id="session" role="status"></p><p id="participants"></p><p id="message" role="status" aria-live="polite"></p>
+<p>Nếu trình duyệt chặn tự phát âm thanh, bấm <button id="play">Phát âm thanh cuộc gọi</button>.</p>
+<section class="grid" id="videos"><figure><video id="local" autoplay muted playsinline></video><figcaption>Camera của bạn</figcaption></figure>
+<figure><video id="localScreen" autoplay muted playsinline></video><figcaption>Màn hình của bạn</figcaption></figure></section>
+<div id="audio"></div><pre id="statistics"></pre><p><a href="/">Quay về kiểm tra media local</a></p>
+</main><script type="module" src="/demo/room.js"></script></body></html>

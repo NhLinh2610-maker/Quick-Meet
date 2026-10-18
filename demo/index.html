@@ -11,6 +11,7 @@
     <p class="eyebrow">NHÓM 3 / WEBRTC CORE & MEDIA</p>
     <h1>Kiểm tra camera, micro và màn hình</h1>
     <p>Bản kiểm tra local. Chưa có kết nối phòng họp hoặc video từ người khác.</p>
+    <p><a href="/demo/room.html">Mở trang thử core với backend Socket.IO của thành viên 1</a></p>
     <div class="controls">
       <button id="start">Mở camera & micro</button>
       <button id="mic" disabled>Tắt micro</button>
@@ -23,7 +24,7 @@
       <figure><video id="local" autoplay muted playsinline></video><figcaption>Camera local · âm thanh preview được tắt để tránh vọng</figcaption></figure>
       <figure><video id="screen" autoplay muted playsinline></video><figcaption>Màn hình local · chưa truyền tới peer</figcaption></figure>
     </section>
-    <p>Hãy cho phép camera/micro khi trình duyệt hỏi. Chia sẻ màn hình chỉ lấy hình ảnh; âm thanh hệ thống chưa được triển khai.</p>
+    <p>Cho phép các thiết bị khả dụng. Trình duyệt có thể cung cấp âm thanh tab khi chia sẻ; preview luôn tắt tiếng. Đây chỉ là kiểm tra capture local.</p>
     <pre id="status" role="status" aria-live="polite">Sẵn sàng.</pre>
   </main>
   <script type="module" src="/demo/main.js"></script>
