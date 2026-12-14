@@ -1,0 +1,23 @@
+# Thư viện cài qua npm (tuyệt đối không đẩy lên Git)
+node_modules/
+
+# Biến môi trường & thông tin nhạy cảm (mật khẩu TURN, port, cấu hình riêng)
+.env
+.env.*
+!.env.example
+
+# Thư mục lưu file tạm của Multer (chặn toàn bộ file upload, chỉ giữ lại thư mục rỗng)
+uploads/*
+!uploads/.gitkeep
+
+# Log lỗi và cache khi chạy Node.js
+npm-debug.log*
+*.log
+.npm
+
+# File rác của Windows, macOS và trình soạn thảo
+Thumbs.db
+Desktop.ini
+.DS_Store
+.vscode/
+.idea/

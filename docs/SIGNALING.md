@@ -1,158 +1,151 @@
-# Hợp đồng signaling ứng viên v0.4
+# Hợp đồng Signaling, Chat & File API — v0.5
 
-Ngày 18/10/2026. Phía core/adapter đã triển khai theo hợp đồng này.
-Đây là phần cụ thể hóa thiết kế v0.3; **cần thành viên 1 thật xác nhận và tích hợp**.
-Repo không chứa backend sản phẩm. Frontend cung cấp socket Socket.IO có
-timeout().emitWithAck(); WebSocket thuần không tương thích.
+Cập nhật: 14/12/2026. Bản hợp đồng dùng chung cho **Backend (Thành viên 1)**, **WebRTC Core (Thành viên 2)**, **Web UI React (Thành viên 3)** và **Android Client (`QuickMeetsAndroid`)**.
 
-## Phòng và danh tính
+**Tóm tắt thay đổi từ v0.4 lên v0.5:**
+- Nâng giới hạn sức chứa từ 7 lên **tối đa 10 người/phòng** (tối đa 9 kết nối P2P/thiết bị, 45 cặp toàn phòng).
+- Đổi cơ chế xóa phòng trống từ xóa ngay lập tức sang **đếm ngược 60 giây** (giữ mã phòng và danh sách file tạm trong 60 giây để hỗ trợ tải lại trang hoặc rớt mạng ngắn).
+- Xác nhận chính thức cơ chế `room:leave` idempotent, ACK timeout 5 giây và xử lý lỗi `webrtc:signal`.
+- Bổ sung giao thức **Chat thời gian thực** (Socket.IO) và **Chia sẻ File On-demand** (HTTP Express + Multer cho Web `fetch` và Android `OkHttp`).
 
-- Tạo/join tách riêng; tạo thành công đồng thời tham gia. Tối đa 7 người tính cả người tạo.
-- Mã ngẫu nhiên 6 chữ/số, bỏ O/0/I/1; client trim/uppercase, server kiểm tra trùng và trả mã chuẩn.
-- Tên trim đầu/cuối, giữ khoảng trắng bên trong, cho phép trùng, 1–50 ký tự (JS string.length).
-- Không tài khoản/chủ phòng đặc biệt; tham gia trực tiếp, không duyệt.
-- peerId = socket.id; mỗi tab một socket/một phòng, nhiều tab có thể ở các phòng khác nhau.
-- Join lặp cùng phòng idempotent; đổi phòng phải leave trước. Phòng hết người xóa ngay.
-- Server xác thực membership và room capacity, tự gắn from/peerId, không tin danh tính client gửi.
-- SDP/ICE/metadata qua Socket.IO; MediaStream/track không qua server.
+---
 
-## MediaState và snapshot
+## 1. Phòng, danh tính và vòng đời 60 giây
+
+- **Tạo/tham gia tách riêng:** `room:create` thành công đồng thời đưa người tạo vào phòng. Tối đa **10 người/phòng** (tính cả người tạo).
+- **Mã phòng:** 6 ký tự chữ/số ngẫu nhiên, bỏ `O, 0, I, 1`. Client trim/uppercase; server kiểm tra trùng và trả mã chuẩn.
+- **Tên hiển thị:** Trim đầu/cuối, giữ khoảng trắng giữa từ, cho phép trùng tên, độ dài `1–50` ký tự (`string.length`).
+- **Quyền ngang nhau:** Không tài khoản, không chủ phòng đặc biệt, không bước duyệt vào phòng.
+- **Định danh socket:** `peerId = socket.id`. Mỗi tab/ứng dụng mở 1 socket và ở tối đa 1 phòng. Server tự gắn `from`/`peerId`, không tin danh tính do client tự khai báo.
+- **Tính idempotent:**
+  - `room:join` lặp lại vào đúng phòng hiện tại: trả `ok: true` kèm snapshot, không phát `peer:joined` lần hai. Join phòng khác khi chưa rời trả `ALREADY_IN_OTHER_ROOM`.
+  - `room:leave` gọi khi đã rời phòng: trả `ok: true`, không phát `peer:left` lần hai. Truyền `roomId` khác phòng hiện tại trả `INVALID_INPUT`.
+- **Cơ chế đếm ngược 60 giây khi phòng trống:**
+  - Khi thành viên cuối cùng rời phòng (`room:leave` hoặc `disconnect`), server thu hồi ngay `shareState` (nếu còn) và bật bộ đếm **60 giây**.
+  - Nếu có người gọi `room:join` hợp lệ trong vòng 60 giây: server hủy bộ đếm (`clearTimeout`), giữ nguyên mã phòng và toàn bộ file tạm đang có.
+  - Sau 60 giây nếu phòng vẫn trống (`peers.size === 0`): server xóa phòng khỏi RAM và xóa vĩnh viễn thư mục `uploads/<roomId>/` trên ổ đĩa. Sau thời điểm này, mọi yêu cầu join/tải file trả về `ROOM_NOT_FOUND` (hoặc HTTP `404`).
+- **Tách luồng dữ liệu:** SDP, ICE, metadata, presence, chat và thẻ thông báo file đi qua Socket.IO; media (video/audio) đi P2P/TURN; tệp nhị phân đi qua HTTP Express + Multer.
+
+---
+
+## 2. MediaState và Snapshot
 
 ```js
 const mediaState = {
-  micEnabled: true, cameraEnabled: true,
+  micEnabled: true,
+  cameraEnabled: true,
   availability: { microphone: true, camera: true },
   sharing: false
 };
-const shareState = { revision: 0, ownerId: null };
+
+const shareState = {
+  revision: 0,
+  ownerId: null
+};
 ```
 
-micEnabled/cameraEnabled là trạng thái hiệu lực; nếu thiết bị không có thì false.
-Không gửi thông báo lỗi quyền thiết bị vào presence. Server validate kiểu dữ liệu,
-sharing phải nhất quán với quyền server. Presence remote là metadata, không suy từ remote track.enabled.
+- `micEnabled`/`cameraEnabled` là trạng thái hiệu lực; nếu thiết bị không khả dụng thì bắt buộc là `false`.
+- Không gửi thông báo lỗi quyền thiết bị vào presence. Server kiểm tra kiểu dữ liệu và đảm bảo `sharing` luôn khớp với quyền share hiện hành trên server.
+- Client hiển thị trạng thái mute của người khác dựa theo `mediaState` (presence), không suy luận từ `remoteTrack.enabled`.
 
-## Event và ACK
+---
+
+## 3. Sự kiện Socket.IO v4 & ACK
+
+Web dùng `socket.io-client` v4 (hỗ trợ `timeout().emitWithAck()`); Android dùng `io.socket:socket.io-client` bản **2.1.x**; WebSocket thuần không tương thích.
 
 | Hướng | Event | Payload |
 | --- | --- | --- |
-| C → S | room:create | { displayName, mediaState } |
-| C → S | room:join | { roomId, displayName, mediaState } |
-| S → C ACK create/join | | { ok: true, roomId, selfId, peers, shareState } |
-| S → C ACK lỗi | | { ok: false, error: { code, message } } |
-| S → người cũ | peer:joined | { roomId, peerId, displayName, mediaState } |
-| C → S | room:leave | { roomId } |
-| S → C ACK leave | | { ok: true } |
-| S → người còn lại | peer:left | { roomId, peerId } |
-| C → S | webrtc:signal | { roomId, to, payload } |
-| S → C đích | webrtc:signal | { roomId, from, payload } |
-| C → S | presence:update | { roomId, mediaState } (không ACK) |
-| S → cả phòng | presence:updated | { roomId, peerId, mediaState } |
-| C → S | share:request | { roomId } |
-| S → C ACK share | | { ok: true, token, shareState } |
-| C → S | share:release | { roomId, token } |
-| S → C ACK release | | { ok: true, shareState } |
-| S → cả phòng | share:state | { roomId, revision, ownerId } |
+| C → S | `room:create` | `{ displayName, mediaState }` |
+| C → S | `room:join` | `{ roomId, displayName, mediaState }` |
+| S → C ACK | *(create / join thành công)* | `{ ok: true, roomId, selfId, peers, shareState }` |
+| S → C ACK | *(lỗi chung)* | `{ ok: false, error: { code, message } }` |
+| S → người cũ | `peer:joined` | `{ roomId, peerId, displayName, mediaState }` |
+| C → S | `room:leave` | `{ roomId }` |
+| S → C ACK | *(leave)* | `{ ok: true }` |
+| S → người còn lại | `peer:left` | `{ roomId, peerId }` |
+| C → S | `webrtc:signal` | `{ roomId, to, payload }` |
+| S → C đích | `webrtc:signal` | `{ roomId, from, payload }` |
+| C → S | `presence:update` | `{ roomId, mediaState }` *(không ACK)* |
+| S → cả phòng | `presence:updated` | `{ roomId, peerId, mediaState }` |
+| C → S | `share:request` | `{ roomId }` |
+| S → C ACK | *(share thành công)* | `{ ok: true, token, shareState }` |
+| C → S | `share:release` | `{ roomId, token }` |
+| S → C ACK | *(release)* | `{ ok: true, shareState }` |
+| S → cả phòng | `share:state` | `{ roomId, revision, ownerId }` |
+| C → S | `chat:send` | `{ roomId, text }` *(ACK tùy chọn: `{ ok: true, message }`)* |
+| S → cả phòng | `chat:message` | `{ roomId, id, senderId, senderName, text, timestamp }` |
+| S → cả phòng | `chat:file` | `{ roomId, id, senderId, senderName, file, timestamp }` |
 
-peers: [{ peerId, displayName, mediaState }], không gồm self; create trả [].
-Snapshot presence/share phải nhất quán với thứ tự event. Core tương thích khi mediaState/shareState
-bị thiếu trong ACK cũ, nhưng lúc đó UI không có trạng thái ban đầu đầy đủ; backend v0.4 phải cung cấp.
+- `peers`: mảng `[{ peerId, displayName, mediaState }]`, không chứa `selfId`; `room:create` trả `[]`.
+- `webrtc:signal`: core không chờ ACK. Nếu sai `roomId`, người gửi/nhận không nằm trong phòng hoặc payload không hợp lệ, server bỏ qua gói tin (không relay) và có thể phát sự kiện chẩn đoán `signal:error` (`{ code, message }`) cho người gửi mà không làm gián đoạn phiên.
+- **Bộ mã lỗi chuẩn (`error.code`):**
+  - Phòng & đầu vào: `INVALID_INPUT`, `ROOM_NOT_FOUND`, `ROOM_FULL`, `ALREADY_IN_OTHER_ROOM`, `NOT_IN_ROOM`, `INTERNAL_ERROR`.
+  - Quyền share: `SHARE_BUSY`.
 
-Các mã lỗi phòng: INVALID_INPUT, ROOM_NOT_FOUND, ROOM_FULL, ALREADY_IN_OTHER_ROOM, INTERNAL_ERROR.
-Share thêm SHARE_BUSY, NOT_IN_ROOM. Server không relay signal sai membership/room/target;
-định dạng phản hồi lỗi signal/chat vẫn cần nhóm chốt, core không đợi ACK signal.
+---
 
-## Bốn nguồn media và metadata mới
+## 4. Bốn nguồn media và metadata WebRTC
 
-Mỗi cặp peer có bốn transceiver sendrecv, đúng thứ tự:
+Giữ nguyên chuẩn tương thích với WebRTC Core v0.4 và Android `org.webrtc`. Mỗi cặp peer có 4 transceiver `sendrecv` theo đúng thứ tự:
 
-| Thứ tự | source | kind | Render |
+| Thứ tự | `source` | `kind` | Cách hiển thị / phát |
 | --- | --- | --- | --- |
-| 0 | microphone | audio | Một audio element |
-| 1 | camera | video | Video camera, không phát audio |
-| 2 | screen | video | Video màn hình, không phát audio |
-| 3 | tabAudio | audio | Một audio element riêng |
+| 0 | `microphone` | `audio` | Một kênh audio riêng |
+| 1 | `camera` | `video` | Video camera (không phát tiếng) |
+| 2 | `screen` | `video` | Video màn hình share (không phát tiếng) |
+| 3 | `tabAudio` | `audio` | Một kênh audio riêng (không mix vào mic) |
 
-Impolite (selfId < peerId theo phép so sánh chuỗi JS) tạo offer đầu và bốn transceiver;
-polite nhận và sử dụng transceiver từ offer, đặt track của mình rồi trả answer.
-Vẫn dùng perfect negotiation khi offer collision; không viết lại chuỗi SDP.
-Giữ các slot để thay track bằng sender.replaceTrack; dừng screen đặt track null,
-không thay hoặc khôi phục track camera.
+- **Vai trò Perfect Negotiation:** Bên có `selfId < peerId` (so sánh chuỗi chuẩn UTF-16) là `impolite` và chủ động tạo offer đầu tiên cùng 4 transceiver; bên `polite` dùng lại các transceiver từ offer.
+- Server relay nguyên vẹn `payload` của `webrtc:signal` ở cả 3 dạng:
+  1. SDP Offer/Answer kèm `media: { revision, sources: [{ source, mid, active }, ...] }`.
+  2. Trickle ICE (`{ candidate: candidate.toJSON() }`, bỏ qua candidate `null`).
+  3. Cập nhật metadata nguồn (`{ media: { revision, sources: [...] } }`) khi thay đổi track bằng `replaceTrack` mà không cần tạo lại offer.
 
-payload nhận một trong ba dạng, server phải relay nguyên metadata:
+---
 
-```js
-// Offer hoặc Answer; media đi cùng SDP.
-{
-  description: { type: "offer", sdp: "..." },
-  media: {
-    revision: 0,
-    sources: [
-      { source: "microphone", mid: "0", active: true },
-      { source: "camera", mid: "1", active: true },
-      { source: "screen", mid: "2", active: false },
-      { source: "tabAudio", mid: "3", active: false }
-    ]
-  }
-}
-// Trickle ICE; chỉ candidate không null, dùng candidate.toJSON().
-{ candidate: { candidate: "...", sdpMid: "0", sdpMLineIndex: 0, usernameFragment: "..." } }
-// Sau khi thay nguồn; không cần tạo offer chỉ để cập nhật metadata.
-{ media: { revision: 1, sources: [/* đủ bốn source như trên */] } }
-```
+## 5. Quyền chia sẻ màn hình độc quyền
 
-mid lấy từ browser, không cố định giá trị 0–3; thứ tự source cố định.
-revision media tăng theo từng PeerConnection khi thay nguồn; phía nhận bỏ revision cũ.
-active chỉ nói nguồn track tồn tại, mute mic/camera đi qua presence.
-Audio tab truyền riêng, không mix vào mic; UI chỉ phát từng audio stream một lần.
-Peer receiver-only vẫn nhận đủ các slot. ICE trước SDP đệm tối đa 256 candidate.
-SDP/ICE và thay nguồn tuần tự theo peer; chỉ nhận signal của người trong membership.
+1. Client gọi `getDisplayMedia` (Web) hoặc `MediaProjection` (Android) ngay trong thao tác nhấn của người dùng. **Không giữ quyền server khi hộp thoại chọn nguồn đang mở.**
+2. Sau khi capture thành công mới gửi `share:request`. Server cấp quyền nguyên tử cho duy nhất 1 người/phòng, tăng `revision`, phát `share:state` cho cả phòng và trả `token` bí mật duy nhất trong ACK cho chủ share (không broadcast `token`). Người thua nhận `SHARE_BUSY` và phải dừng capture local.
+3. Chỉ sau khi nhận được `token`, client mới đẩy track `screen`/`tabAudio` lên các peer. Người vào muộn nhận trạng thái từ snapshot và nhận track hiện có.
+4. `share:release` chỉ nhả quyền khi khớp cả `ownerId` và `token`. Token cũ/đã nhả xử lý là no-op an toàn và trả về `shareState` hiện tại.
+5. Khi chủ share rời phòng, ngắt kết nối hoặc bấm *Stop sharing*, server tự động thu hồi quyền và broadcast `share:state` với `ownerId: null` và `revision` mới.
 
-## Vòng đời, timeout và cleanup
+---
 
-- Chuẩn bị thiết bị trước create/join, giữ lựa chọn bật/tắt; được phép thiếu một/cả hai nguồn.
-  Chuẩn bị chưa tạo membership.
-- Adapter chờ socket connected; mặc định tối đa 15s chờ connect (có thể cấu hình).
-  ACK create/join/leave/share mặc định 5s tính từ lúc gửi, có thể cấu hình.
-- Đăng ký listener trước create/join; buffer sự kiện trong lúc chờ ACK, tối đa 512 event.
-  Server cập nhật membership, ACK snapshot và phát peer:joined theo thứ tự nhất quán.
-- Core dọn media khi join thất bại. Khi kết quả tạo/join mơ hồ hoặc lỗi ACK, ngắt socket
-  để server dọn membership; lần thử lại kết nối mới. Không tự join khi reconnect.
-- Leave đóng peers/stop thiết bị/gỡ session listener ngay; Promise chờ ACK server.
-  Không cho join phiên mới khi leave ACK còn chờ. Leave thất bại ngắt socket để dọn membership.
-- Server leave idempotent: membership đã rời trả ok:true, không phát peer:left lần hai;
-  roomId khác phòng hiện tại trả INVALID_INPUT. Đây là lựa chọn ứng viên mới cần backend xác nhận.
-- Mất signaling đóng các peer/media và yêu cầu người dùng tham gia lại. Không khôi phục pc cũ.
-- ICE failed được báo qua peer-state; ICE restart/tự reconnect ngoài phạm vi bản đầu.
+## 6. Chat văn bản & Chia sẻ File On-demand (HTTP Express + Multer)
 
-## Quyền share độc quyền
+### 6.1. Chat văn bản (Socket.IO)
+- Client gửi `chat:send` gồm `{ roomId, text }`.
+- Server kiểm tra thành viên thuộc phòng, trim `text` (từ `1` đến `2000` ký tự), tự gắn `id` (UUID), `senderId: socket.id`, `senderName` (lấy từ RAM), `timestamp` (ISO-8601 hoặc Unix ms) rồi phát `chat:message` tới cả phòng (gồm cả người gửi).
+- Không lưu lịch sử chat trên server; người vào muộn chỉ thấy tin nhắn từ lúc tham gia.
 
-1. Core gọi getDisplayMedia ngay từ click. Trong lúc hộp chọn mở **chưa giữ quyền server**.
-2. Capture thành công mới gửi share:request. Server cấp quyền nguyên tử cho một người,
-   phát share:state và ACK token chỉ cho người được cấp; người thua nhận SHARE_BUSY và dừng capture.
-3. Token là giá trị opaque duy nhất cho mỗi lần cấp. revision share tăng theo từng phòng;
-   ownerId null khi trống. Không broadcast token cho người khác.
-4. Chỉ khi đã có token core mới đưa screen/tabAudio lên peer. Người mới nhận snapshot và các nguồn hiện tại.
-5. share:release chỉ giải phóng khi cả owner và token hiện tại khớp. Token cũ/đã trả phải là no-op an toàn;
-   không được xóa quyền mới. ACK trả shareState hiện tại.
-6. Stop/hủy/lỗi/leave/disconnect phải dừng nguồn và trả quyền; server thu hồi khi socket rời.
-   ACK cấp/release mơ hồ hoặc lỗi dọn nguồn không khôi phục được: core đóng phiên/ngắt socket
-   để server không giữ quyền mồ côi.
-7. share:state revision cũ bị bỏ. Server thu hồi quyền phải broadcast revision mới; chủ cũ dừng share.
+### 6.2. Chia sẻ File On-demand (HTTP REST API)
+Áp dụng cơ chế tải theo yêu cầu: người gửi tải file lên 1 lần qua HTTP `POST`; các thành viên khác nhận thẻ thông tin file qua Socket.IO (`chat:file`) và chỉ tải về qua HTTP `GET` khi bấm vào thẻ.
 
-Capture-first tránh giữ quyền khi picker mở lâu và giữ user activation. Hai người có thể cùng mở
-picker, nhưng chỉ một người được gửi screen vào phòng. Backend phải thực thi việc cấp quyền;
-UI khóa nút chỉ hỗ trợ trải nghiệm, không thay server arbitration.
+**Xác thực thành viên trên HTTP:** Client gửi `socket.id` hiện tại qua header `x-peer-id` (riêng endpoint tải file `GET` chấp nhận thêm query `?peerId=<socket.id>` để Web có thể mở link tải trực tiếp nếu cần).
 
-## Môi trường và phần còn cần nhóm
+| Method & Endpoint | Đầu vào | Phản hồi thành công |
+| --- | --- | --- |
+| `POST /api/rooms/:roomId/files` | Header `x-peer-id`<br/>Body `multipart/form-data`, trường `file` | HTTP `201`: `{ ok: true, file: { fileId, name, size, mimeType, downloadUrl, senderId, senderName, uploadedAt } }` + server tự broadcast `chat:file` tới cả phòng. |
+| `GET /api/rooms/:roomId/files` | Header `x-peer-id` (hoặc `?peerId=`) | HTTP `200`: `{ ok: true, files: [ ... ] }` *(dùng cho người vào sau hoặc quay lại trong 60s lấy danh sách file đang còn hiệu lực)*. |
+| `GET /api/rooms/:roomId/files/:fileId` | Header `x-peer-id` (hoặc `?peerId=`) | HTTP `200`: Luồng tệp nhị phân với header `Content-Disposition: attachment; filename="..."` để Android lưu vào `CacheDir`/`Downloads` qua OkHttp và Web tải về máy. |
 
-Local frontend 5173, backend 3000, CORS cho frontend. Core nhận URL/socket/ICE từ bên ngoài.
-Sau mốc gọi local triển khai bản thử HTTPS trên cloud có gói miễn phí; chưa chọn nhà cung cấp.
-Web/signaling hosting không thay TURN. Nhóm cần cấp STUN/TURN và thông tin xác thực phù hợp.
-Không đưa TURN secret dài hạn vào repository.
+**Quy tắc an toàn & dung lượng file:**
+- Lưu tệp trên ổ đĩa theo đường dẫn `uploads/<roomId>/<uuid>` (tên gốc chỉ lưu trong `Map` trên RAM để tránh trùng tên và chặn tấn công path traversal).
+- Giới hạn mặc định (cấu hình qua biến môi trường): tối đa **20 MB/file** và **100 MB/phòng**.
+- Mã lỗi HTTP trả về theo mẫu `{ ok: false, error: { code, message } }`:
+  - `400 INVALID_INPUT`: thiếu file hoặc tham số không hợp lệ.
+  - `403 NOT_IN_ROOM`: `x-peer-id` không thuộc phòng `roomId`.
+  - `404 ROOM_NOT_FOUND` / `FILE_NOT_FOUND`: phòng đã hết hạn 60 giây hoặc file không tồn tại.
+  - `413 FILE_TOO_LARGE` / `ROOM_STORAGE_FULL`: vượt trần dung lượng file hoặc tổng dung lượng phòng.
+- Khi server khởi động lại, toàn bộ thư mục `uploads/` cũ được dọn sạch để đồng bộ với RAM mới.
 
-Chat văn bản, tên/thời gian, chỉ cùng phòng và không lịch sử/file là thỏa thuận sản phẩm;
-event/payload chat do thành viên 1/3 xác nhận riêng, không nằm trong MeshClient.
+---
 
-Nguồn triển khai: [W3C WebRTC](https://www.w3.org/TR/webrtc/),
-[W3C Screen Capture](https://www.w3.org/TR/screen-capture/),
-[Socket.IO Client API](https://socket.io/docs/v4/client-api/).
+## 7. Timeout, CORS và Hạ tầng mạng
+
+- **Timeout chuẩn phía client:** Chờ socket kết nối tối đa `15s`; chờ ACK `create`/`join`/`leave`/`share` mặc định `5s` tính từ lúc phát đi (đảm bảo chịu được cold-start trên cloud miễn phí).
+- **Lắng nghe & CORS:** Server bind `0.0.0.0:3000`, bật `serveClient: true` (phục vụ `/socket.io/socket.io.js` cho trang demo của TV2). CORS cho phép các domain Web đã khai báo **và** chấp nhận request không có header `Origin` từ ứng dụng Android Native (`OkHttp` / `socket.io-client`).
+- **HTTPS & STUN/TURN:** Môi trường local dùng `localhost` (Web) và `10.0.2.2` / IP LAN (Android). Triển khai Internet bắt buộc dùng **HTTPS** (cho `getUserMedia`/`getDisplayMedia`) và cấu hình **Google STUN** (`stun:stun.l.google.com:19302`) kết hợp **Coturn (TURN)** để vượt tường lửa NAT/4G. Không lưu thông tin bí mật TURN vào kho mã nguồn.
