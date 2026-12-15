@@ -5,6 +5,7 @@ const config = require("./config");
 const store = require("./store/roomStore");
 const { initSocketServer, corsOriginValidator } = require("./socket");
 const fileRoutes = require("./routes/fileRoutes");
+const iceRoutes = require("./routes/iceRoutes");
 
 async function bootstrap() {
   await store.resetUploadDir();
@@ -29,6 +30,7 @@ async function bootstrap() {
 
   // REST API chia sẻ file tạm theo phòng (Web fetch & Android OkHttp)
   app.use("/api/rooms", fileRoutes);
+  app.use("/api/ice-servers", iceRoutes);
 
   // Route hỗ trợ soi RAM khi phát triển
   if (config.env !== "production") {

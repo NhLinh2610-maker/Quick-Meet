@@ -23,7 +23,11 @@ const config = {
 
   maxFileSizeBytes: (Number(process.env.MAX_FILE_SIZE_MB) || 20) * 1024 * 1024,
   maxRoomStorageBytes: (Number(process.env.MAX_ROOM_STORAGE_MB) || 100) * 1024 * 1024,
-  uploadDir: path.resolve(process.cwd(), process.env.UPLOAD_DIR || "uploads")
+  uploadDir: path.resolve(process.cwd(), process.env.UPLOAD_DIR || "uploads"),
+  // Cấu hình Cloudflare Realtime TURN
+  cloudflareTurnKeyId: (process.env.CLOUDFLARE_TURN_KEY_ID || "").trim(),
+  cloudflareTurnApiToken: (process.env.CLOUDFLARE_TURN_API_TOKEN || "").trim(),
+  cloudflareTurnTtl: Number(process.env.CLOUDFLARE_TURN_TTL || 86400)
 };
 
 module.exports = config;
