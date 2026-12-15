@@ -101,7 +101,9 @@ Server đọc trực tiếp từ biến môi trường hệ thống (`process.en
 | `MAX_FILE_SIZE_MB` | `20` | Giới hạn tối đa mỗi tệp upload (MB) |
 | `MAX_ROOM_STORAGE_MB` | `100` | Tổng dung lượng tệp tối đa của một phòng (MB) |
 | `UPLOAD_DIR` | `uploads` | Thư mục lưu file tạm trên ổ đĩa |
-
+| `CLOUDFLARE_TURN_KEY_ID` | *(rỗng)* | TURN Token ID từ Cloudflare Realtime (để trống sẽ fallback về Google STUN) |
+| `CLOUDFLARE_TURN_API_TOKEN` | *(rỗng)* | API Token bí mật của Cloudflare TURN Key (**không commit lên Git**) |
+| `CLOUDFLARE_TURN_TTL` | `86400` | Thời hạn sống của TURN credential tạm thời (tính bằng giây, mặc định 24h) |
 ---
 
 ## 5. Hướng dẫn ghép nối cho các Client
@@ -114,6 +116,7 @@ Mọi endpoint dưới đây yêu cầu gửi kèm `socket.id` hiện tại củ
 - `POST /api/rooms/:roomId/files` — Body `multipart/form-data`, tên trường bắt buộc là **`file`**. Trả `201` kèm metadata và tự broadcast `chat:file` tới cả phòng.
 - `GET /api/rooms/:roomId/files` — Lấy danh sách file đang còn hiệu lực trong phòng (dành cho người vào muộn hoặc quay lại trong 60s).
 - `GET /api/rooms/:roomId/files/:fileId` — Tải file nhị phân (có sẵn header `Content-Disposition: attachment` với tên gốc UTF-8).
+- `GET /api/ice-servers` — Cấp danh sách STUN/TURN động từ Cloudflare Realtime TURN (tự fallback về Google STUN nếu chưa cấu hình).
 
 ### Kết nối từ các nền tảng
 1. **Demo WebRTC Core (TV2):** Chạy `npm run dev` ở thư mục gốc `Quick-Meet` (cổng `5173`), mở nhiều tab `http://localhost:5173/demo/room.html` và trỏ backend về `http://localhost:3000`.
@@ -140,6 +143,7 @@ Backend chạy kiểu monorepo trong thư mục con `server/`. Khi deploy lên *
 4. **Biến môi trường Production:**
    - `NODE_ENV=production`
    - `CORS_ORIGINS=https://<domain-web-cua-nhom>` *(giữ nguyên phân cách dấu phẩy nếu có nhiều domain)*
+   
 5. **Cold-start (Render Free):** Gói miễn phí ngủ sau 15 phút rảnh; trước khi test hoặc báo cáo chỉ cần gọi trước `https://<app>.onrender.com/health` khoảng 30–60 giây để đánh thức server.
 6. **Không dùng Vercel / Netlify cho Backend này** vì kiến trúc Serverless không hỗ trợ kết nối WebSocket dài hạn của Socket.IO và không giữ được RAM `Map`.
 
@@ -149,3 +153,11 @@ Backend chạy kiểu monorepo trong thư mục con `server/`. Khi deploy lên *
 
 - `../docs/SIGNALING.md` — Hợp đồng Socket.IO & HTTP File API bản v0.5 (chuẩn chung toàn nhóm).
 - `../README.md` — Hướng dẫn tổng quan repo và phần WebRTC Core (TV2).
+
+## Triển khai Production (Render + Cloudflare TURN)
+
+- **Nền tảng:** Render Web Service (Region: Singapore, Node.js `>=20.0.0`, Root Directory: `server`).
+- **Build Filter:** Chỉ bật `Included Paths = server/**` để các thay đổi bên Frontend không kích hoạt rebuild Backend.
+- **Lưu trữ file tạm (Ephemeral Disk):** Render gói Free cho phép ghi/đọc file trong `server/uploads/<roomId>/` suốt thời gian phòng hoạt động; ổ đĩa tự reset khi server ngủ đông (sau 15 phút không có truy cập) hoặc redeploy, đồng bộ với trạng thái lưu phòng trên RAM (`Map`).
+- **Cập nhật domain Web:** Khi Frontend deploy lên domain thật, bổ sung URL (không có `/` ở cuối) vào biến `CORS_ORIGINS` trên Render Dashboard.
+- **Bảo mật:** Giữ `NODE_ENV=production` để tắt route `/debug/rooms`; không commit `.env` hay `CLOUDFLARE_TURN_API_TOKEN` lên GitHub.

@@ -149,3 +149,69 @@ Giữ nguyên chuẩn tương thích với WebRTC Core v0.4 và Android `org.web
 - **Timeout chuẩn phía client:** Chờ socket kết nối tối đa `15s`; chờ ACK `create`/`join`/`leave`/`share` mặc định `5s` tính từ lúc phát đi (đảm bảo chịu được cold-start trên cloud miễn phí).
 - **Lắng nghe & CORS:** Server bind `0.0.0.0:3000`, bật `serveClient: true` (phục vụ `/socket.io/socket.io.js` cho trang demo của TV2). CORS cho phép các domain Web đã khai báo **và** chấp nhận request không có header `Origin` từ ứng dụng Android Native (`OkHttp` / `socket.io-client`).
 - **HTTPS & STUN/TURN:** Môi trường local dùng `localhost` (Web) và `10.0.2.2` / IP LAN (Android). Triển khai Internet bắt buộc dùng **HTTPS** (cho `getUserMedia`/`getDisplayMedia`) và cấu hình **Google STUN** (`stun:stun.l.google.com:19302`) kết hợp **Coturn (TURN)** để vượt tường lửa NAT/4G. Không lưu thông tin bí mật TURN vào kho mã nguồn.
+## Production Server & Cấu hình STUN/TURN (`GET /api/ice-servers`)
+
+### Địa chỉ Backend Cloud (Render - Singapore)
+- **Base URL (HTTP & Socket.IO):** `https://quickmeet-x6i2.onrender.com`
+- **Lưu ý Render Free (Cold-start):** Server tự ngủ sau 15 phút không có kết nối. Trước khi bắt đầu họp/test, Client nên gọi nhẹ `GET /health` (mất khoảng 30–60 giây để đánh thức lần đầu).
+- **CORS:**
+  - Android Native (không gửi header `Origin`) được phép kết nối trực tiếp.
+  - Web Frontend sau khi deploy lên Vercel/Netlify cần gửi domain thật (không có dấu `/` ở cuối) để Backend thêm vào `CORS_ORIGINS`.
+
+### Lấy danh sách ICE Servers (STUN + Cloudflare TURN)
+Trước khi khởi tạo `RTCPeerConnection`, Client gọi endpoint này để lấy credential TURN tạm thời (hỗ trợ gọi xuyên mạng 4G ↔ Wi-Fi / NAT đối xứng):
+
+- **Endpoint:** `GET /api/ice-servers`
+- **Headers:** Không cần `x-peer-id`
+- **Response `200 OK`:**
+```json
+{
+  "ok": true,
+  "provider": "cloudflare",
+  "iceServers": [
+    { "urls": "stun:stun.l.google.com:19302" },
+    { "urls": "stun:stun1.l.google.com:19302" },
+    {
+      "urls": [
+        "stun:stun.cloudflare.com:3478",
+        "turn:turn.cloudflare.com:3478?transport=udp",
+        "turn:turn.cloudflare.com:3478?transport=tcp",
+        "turns:turn.cloudflare.com:5349?transport=tcp"
+      ],
+      "username": "<temporary-username>",
+      "credential": "<temporary-credential>"
+    }
+  ]
+}
+```
+> *Ghi chú:* Nếu Backend chưa cấu hình TURN (ví dụ chạy local) hoặc mất kết nối tới Cloudflare, API tự động fallback về STUN của Google (`"provider": "stun-fallback"`), Client vẫn hoạt động bình thường trên mạng nội bộ/Wi-Fi thông thường.
+
+### Mẫu tích hợp trên Client
+
+**Web (JavaScript / React):**
+```js
+const SIGNALING_URL = "https://quickmeet-x6i2.onrender.com";
+
+async function getIceServers() {
+  try {
+    const res = await fetch(`${SIGNALING_URL}/api/ice-servers`);
+    const data = await res.json();
+    if (data.ok && Array.isArray(data.iceServers)) {
+      return data.iceServers;
+    }
+  } catch (err) {
+    console.warn("Fallback STUN mặc định:", err);
+  }
+  return [{ urls: "stun:stun.l.google.com:19302" }];
+}
+
+// Dùng khi tạo kết nối ngang hàng
+const iceServers = await getIceServers();
+const pc = new RTCPeerConnection({ iceServers });
+```
+
+**Android (Java - WebRTC `PeerConnection.IceServer`):**
+- Gọi `GET https://quickmeet-x6i2.onrender.com` bằng `OkHttp`.
+- Duyệt mảng `iceServers` trong JSON:
+  - Trường `urls` có thể là **String đơn** (STUN Google) hoặc **JSONArray** (Cloudflare TURN) — cần kiểm tra kiểu dữ liệu khi parse.
+  - Khởi tạo bằng `PeerConnection.IceServer.builder(urlsList).setUsername(username).setPassword(credential).createIceServer()` (chỉ gọi `setUsername`/`setPassword` khi tồn tại 2 trường này).
